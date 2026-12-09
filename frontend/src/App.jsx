@@ -53,7 +53,6 @@ function StatCard({ title, value, description }) {
 
 
 function App() {
-
   const [backendStatus, setBackendStatus] =
     useState("Checking...");
 
@@ -61,6 +60,9 @@ function App() {
     useState("Checking...");
 
   const [networks, setNetworks] = useState([]);
+
+  const [connectedNetwork, setConnectedNetwork] =
+    useState(null);
 
   const [loading, setLoading] = useState(false);
 
@@ -71,36 +73,31 @@ function App() {
 
   // Fetch Wi-Fi networks from FastAPI
   async function refreshScan() {
-
     setLoading(true);
     setScanError("");
 
     try {
-
       const data = await scanNetworks();
 
       setNetworks(data.networks || []);
+      setConnectedNetwork(data.connected_network || null);
 
       setLastChecked(new Date().toLocaleTimeString());
 
     } catch (error) {
-
       setScanError(error.message);
       setNetworks([]);
+      setConnectedNetwork(null);
 
     } finally {
-
       setLoading(false);
-
     }
   }
 
 
-  // Check backend, database and scanner
+  // Check backend and database
   async function refreshStatus() {
-
     try {
-
       const health = await checkHealth();
 
       setBackendStatus(
@@ -110,13 +107,10 @@ function App() {
       );
 
     } catch {
-
       setBackendStatus("Unavailable");
-
     }
 
     try {
-
       const database = await checkDatabase();
 
       setDatabaseStatus(
@@ -126,22 +120,20 @@ function App() {
       );
 
     } catch {
-
       setDatabaseStatus("Unavailable");
-
     }
 
     await refreshScan();
   }
 
 
-  // Automatically check services on page load
+  // Automatically check services when page loads
   useEffect(() => {
     refreshStatus();
   }, []);
 
 
-  // Calculate signal statistics
+  // Signal statistics
   const strongNetworks = networks.filter(
     network =>
       typeof network.signal === "number" &&
@@ -156,15 +148,12 @@ function App() {
 
 
   return (
-
     <div className="min-h-screen bg-[#080d19] text-slate-200">
 
       {/* Sidebar */}
-
       <aside className="fixed left-0 top-0 hidden h-screen w-64 border-r border-slate-800 bg-[#0c1322] p-6 lg:block">
 
         <div className="flex items-center gap-3">
-
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-xl">
             🛡️
           </div>
@@ -178,9 +167,7 @@ function App() {
               Network Security Platform
             </p>
           </div>
-
         </div>
-
 
         <nav className="mt-12 space-y-3">
 
@@ -190,7 +177,8 @@ function App() {
 
           <button
             onClick={refreshScan}
-            className="w-full rounded-xl px-4 py-3 text-left text-sm text-slate-400 transition hover:bg-slate-800 hover:text-blue-400"
+            disabled={loading}
+            className="w-full rounded-xl px-4 py-3 text-left text-sm text-slate-400 transition hover:bg-slate-800 hover:text-blue-400 disabled:opacity-50"
           >
             ◉ Wi-Fi Scanner
           </button>
@@ -209,9 +197,7 @@ function App() {
 
         </nav>
 
-
         <div className="absolute bottom-6 left-6 right-6 rounded-xl border border-slate-800 p-4">
-
           <p className="text-xs text-slate-500">
             PROJECT VERSION
           </p>
@@ -221,24 +207,20 @@ function App() {
           </p>
 
           <p className="mt-1 text-xs text-emerald-400">
-            Phase 3 - Scanner Integration
+            Live Scanner Integration
           </p>
-
         </div>
 
       </aside>
 
 
       {/* Main content */}
-
       <main className="lg:ml-64">
 
         {/* Header */}
-
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 px-6 py-6 md:px-10">
 
           <div>
-
             <p className="text-sm text-slate-500">
               Overview
             </p>
@@ -246,9 +228,7 @@ function App() {
             <h2 className="mt-1 text-2xl font-bold text-white">
               Security Dashboard
             </h2>
-
           </div>
-
 
           <div className="flex flex-wrap items-center gap-3">
 
@@ -267,17 +247,13 @@ function App() {
             </button>
 
           </div>
-
         </header>
 
 
         <div className="space-y-8 p-6 md:p-10">
 
-
           {/* Welcome */}
-
           <section>
-
             <h3 className="text-xl font-semibold text-white">
               Welcome to WiFi Sentinel
             </h3>
@@ -287,18 +263,110 @@ function App() {
               encryption configurations and identify
               potential network risks from one platform.
             </p>
-
           </section>
 
 
-          {/* Live statistics */}
+          {/* Connected network */}
+          {connectedNetwork && (
+            <section className="rounded-2xl border border-emerald-900/60 bg-emerald-950/20 p-6">
 
+              <div className="flex flex-wrap items-center justify-between gap-3">
+
+                <div>
+                  <p className="text-sm text-emerald-400">
+                    Currently Connected Network
+                  </p>
+
+                  <h3 className="mt-2 text-xl font-bold text-white">
+                    {connectedNetwork.ssid}
+                  </h3>
+                </div>
+
+                <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-400">
+                  Connected
+                </span>
+
+              </div>
+
+              <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+
+                <div>
+                  <p className="text-xs text-slate-500">Signal Strength</p>
+                  <p className="mt-1 text-lg font-semibold text-emerald-400">
+                    {connectedNetwork.signal ?? "Unknown"}%
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-slate-500">Frequency Band</p>
+                  <p className="mt-1 text-lg font-semibold text-white">
+                    {connectedNetwork.band || "Unknown"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-slate-500">Channel</p>
+                  <p className="mt-1 text-lg font-semibold text-white">
+                    {connectedNetwork.channel ?? "Unknown"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-slate-500">RSSI</p>
+                  <p className="mt-1 text-lg font-semibold text-white">
+                    {connectedNetwork.rssi_dbm != null
+                      ? `${connectedNetwork.rssi_dbm} dBm`
+                      : "Unknown"}
+                  </p>
+                </div>
+
+              </div>
+
+              <div className="mt-5 grid gap-5 border-t border-slate-800 pt-5 sm:grid-cols-2">
+
+                <div>
+                  <p className="text-xs text-slate-500">Authentication</p>
+                  <p className="mt-1 text-sm text-white">
+                    {connectedNetwork.authentication || "Unknown"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-slate-500">Encryption</p>
+                  <p className="mt-1 text-sm text-white">
+                    {connectedNetwork.encryption || "Unknown"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-slate-500">Radio Type</p>
+                  <p className="mt-1 text-sm text-white">
+                    {connectedNetwork.radio_type || "Unknown"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs text-slate-500">Wi-Fi Link Rate</p>
+                  <p className="mt-1 text-sm text-white">
+                    RX: {connectedNetwork.receive_rate_mbps ?? "Unknown"} Mbps
+                    <br />
+                    TX: {connectedNetwork.transmit_rate_mbps ?? "Unknown"} Mbps
+                  </p>
+                </div>
+
+              </div>
+
+            </section>
+          )}
+
+
+          {/* Live statistics */}
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
 
             <StatCard
               title="Networks Discovered"
               value={networks.length}
-              description="Networks returned by Wi-Fi scanner"
+              description="Detected access-point records"
             />
 
             <StatCard
@@ -323,13 +391,11 @@ function App() {
 
 
           {/* Wi-Fi Scanner */}
-
           <section>
 
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
 
               <div>
-
                 <h3 className="text-lg font-semibold text-white">
                   Detected Wi-Fi Networks
                 </h3>
@@ -337,7 +403,6 @@ function App() {
                 <p className="mt-1 text-sm text-slate-500">
                   Live information received from your Windows Wi-Fi adapter.
                 </p>
-
               </div>
 
               <button
@@ -352,16 +417,20 @@ function App() {
 
 
             {scanError && (
-
               <div className="mb-4 rounded-xl border border-red-900 bg-red-950/30 p-4 text-sm text-red-400">
                 Scanner error: {scanError}
               </div>
+            )}
 
+
+            {loading && (
+              <div className="mb-4 rounded-xl border border-blue-900 bg-blue-950/20 p-4 text-sm text-blue-300">
+                Scanning nearby Wi-Fi networks...
+              </div>
             )}
 
 
             {!scanError && networks.length === 0 && !loading && (
-
               <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 text-center">
 
                 <p className="text-slate-300">
@@ -373,43 +442,29 @@ function App() {
                 </p>
 
               </div>
-
-            )}
-
-
-            {loading && networks.length === 0 && (
-
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 text-center text-slate-400">
-                Scanning for Wi-Fi networks...
-              </div>
-
             )}
 
 
             {networks.length > 0 && (
-
               <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/80">
 
-                <table className="w-full min-w-[750px] text-left text-sm">
+                <table className="w-full min-w-[950px] text-left text-sm">
 
                   <thead className="border-b border-slate-800 text-slate-400">
-
                     <tr>
                       <th className="px-5 py-4">Network Name</th>
+                      <th className="px-5 py-4">Connection</th>
                       <th className="px-5 py-4">BSSID</th>
                       <th className="px-5 py-4">Signal</th>
+                      <th className="px-5 py-4">Band</th>
                       <th className="px-5 py-4">Channel</th>
                       <th className="px-5 py-4">Authentication</th>
                       <th className="px-5 py-4">Encryption</th>
                     </tr>
-
                   </thead>
 
-
                   <tbody>
-
                     {networks.map((network, index) => (
-
                       <tr
                         key={network.bssid || `${network.ssid}-${index}`}
                         className="border-b border-slate-800/70 last:border-0"
@@ -419,14 +474,24 @@ function App() {
                           {network.ssid}
                         </td>
 
+                        <td className="px-5 py-4">
+                          {network.is_connected ? (
+                            <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs text-emerald-400">
+                              Connected
+                            </span>
+                          ) : (
+                            <span className="text-slate-500">
+                              Nearby
+                            </span>
+                          )}
+                        </td>
+
                         <td className="px-5 py-4 text-slate-400">
                           {network.bssid || "Unavailable"}
                         </td>
 
                         <td className="px-5 py-4">
-
                           {typeof network.signal === "number" ? (
-
                             <span className={
                               network.signal >= 70
                                 ? "text-emerald-400"
@@ -436,44 +501,45 @@ function App() {
                             }>
                               {network.signal}%
                             </span>
-
-                          ) : "Unavailable"}
-
+                          ) : (
+                            <span className="text-slate-500">
+                              Unknown
+                            </span>
+                          )}
                         </td>
 
                         <td className="px-5 py-4 text-slate-300">
-                          {network.channel ?? "Unavailable"}
+                          {network.band || "Unknown"}
                         </td>
 
                         <td className="px-5 py-4 text-slate-300">
-                          {network.authentication}
+                          {network.channel ?? "Unknown"}
                         </td>
 
                         <td className="px-5 py-4 text-slate-300">
-                          {network.encryption}
+                          {network.authentication || "Unknown"}
+                        </td>
+
+                        <td className="px-5 py-4 text-slate-300">
+                          {network.encryption || "Unknown"}
                         </td>
 
                       </tr>
-
                     ))}
-
                   </tbody>
 
                 </table>
 
               </div>
-
             )}
 
           </section>
 
 
           {/* System status */}
-
           <section>
 
             <div className="mb-4">
-
               <h3 className="text-lg font-semibold text-white">
                 System Status
               </h3>
@@ -481,16 +547,14 @@ function App() {
               <p className="mt-1 text-sm text-slate-500">
                 Live connectivity checks for application services.
               </p>
-
             </div>
-
 
             <div className="grid gap-4 md:grid-cols-2">
 
               <StatusCard
                 title="FastAPI Backend"
                 status={backendStatus}
-                description="Python application server"
+                description="Python application server on port 8001"
               />
 
               <StatusCard
@@ -505,27 +569,21 @@ function App() {
 
 
           {/* Development progress */}
-
           <section className="rounded-2xl border border-blue-900/50 bg-blue-950/20 p-6">
 
             <div className="flex items-center gap-3">
-
               <span className="text-2xl">🚀</span>
 
               <div>
-
                 <h3 className="font-semibold text-white">
                   Development Progress
                 </h3>
 
                 <p className="text-xs text-slate-400">
-                  Phase 3 - Wi-Fi Scanner Integration
+                  Wi-Fi Scanner Integration
                 </p>
-
               </div>
-
             </div>
-
 
             <div className="mt-5 space-y-3 text-sm">
 
@@ -534,20 +592,17 @@ function App() {
                 "FastAPI backend configured",
                 "SQLite database connected",
                 "Wi-Fi scanning engine implemented",
-                "FastAPI scanning endpoint integrated",
-                "React Wi-Fi scanner integration"
+                "Wi-Fi scanning API tested",
+                "React connected to FastAPI",
+                "Live network information displayed"
               ].map((item) => (
-
                 <div key={item} className="flex items-center gap-3">
-
                   <span className="text-emerald-400">✓</span>
 
                   <span className="text-slate-300">
                     {item}
                   </span>
-
                 </div>
-
               ))}
 
             </div>
@@ -560,11 +615,8 @@ function App() {
           </footer>
 
         </div>
-
       </main>
-
     </div>
-
   );
 }
 

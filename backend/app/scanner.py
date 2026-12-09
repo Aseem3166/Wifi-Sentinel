@@ -1,226 +1,257 @@
 
-import subprocess
 import re
+import subprocess
 
 
-def run_command(command):
-    result = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=15
-    )
+def run_netsh(arguments):
+    """Execute a Windows netsh WLAN command."""
+
+    try:
+        result = subprocess.run(
+            ["netsh", "wlan", *arguments],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=20,
+            check=False
+        )
+    except FileNotFoundError:
+        raise RuntimeError("Windows netsh command not found.")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Wi-Fi scan timed out.")
 
     if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or "Command failed")
+        raise RuntimeError(
+            result.stderr.strip() or "Windows Wi-Fi command failed."
+        )
 
     return result.stdout
 
 
+def get_value(pattern, text, default=None):
+    match = re.search(
+        pattern,
+        text,
+        re.IGNORECASE | re.MULTILINE
+    )
+    return match.group(1).strip() if match else default
+
+
+def get_wifi_interface_details():
+    """Get detailed information about the active Wi-Fi interface."""
+
+    output = run_netsh(["show", "interfaces"])
+
+    interface = {
+        "name": get_value(r"^\s*Name\s*:\s*(.*)$", output),
+        "description": get_value(
+            r"^\s*Description\s*:\s*(.*)$", output
+        ),
+        "state": get_value(r"^\s*State\s*:\s*(.*)$", output),
+        "ssid": get_value(r"^\s*SSID\s*:\s*(.*)$", output),
+        "bssid": get_value(r"^\s*AP BSSID\s*:\s*(.*)$", output),
+        "band": get_value(r"^\s*Band\s*:\s*(.*)$", output),
+        "channel": get_value(r"^\s*Channel\s*:\s*(\d+)", output),
+        "radio_type": get_value(
+            r"^\s*Radio type\s*:\s*(.*)$", output
+        ),
+        "authentication": get_value(
+            r"^\s*Authentication\s*:\s*(.*)$", output
+        ),
+        "encryption": get_value(
+            r"^\s*Cipher\s*:\s*(.*)$", output
+        ),
+        "receive_rate_mbps": get_value(
+            r"^\s*Receive rate\s*\(Mbps\)\s*:\s*([\d.]+)",
+            output
+        ),
+        "transmit_rate_mbps": get_value(
+            r"^\s*Transmit rate\s*\(Mbps\)\s*:\s*([\d.]+)",
+            output
+        ),
+        "signal": get_value(
+            r"^\s*Signal\s*:\s*(\d+)\s*%", output
+        ),
+        "rssi_dbm": get_value(
+            r"^\s*Rssi\s*:\s*(-?\d+)", output
+        ),
+        "network_type": get_value(
+            r"^\s*Network type\s*:\s*(.*)$", output
+        ),
+        "connection_mode": get_value(
+            r"^\s*Connection mode\s*:\s*(.*)$", output
+        )
+    }
+
+    # Convert numeric fields to numbers.
+    for field in ("channel", "signal", "rssi_dbm"):
+        if interface[field] is not None:
+            interface[field] = int(interface[field])
+
+    for field in ("receive_rate_mbps", "transmit_rate_mbps"):
+        if interface[field] is not None:
+            interface[field] = float(interface[field])
+
+    return interface
+
+
 def scan_wifi_networks():
+    """Discover nearby Wi-Fi networks and enrich the connected one."""
+
+    output = run_netsh(
+        ["show", "networks", "mode=bssid"]
+    )
+
+    interface = get_wifi_interface_details()
+
+    sections = re.split(
+        r"(?=^\s*SSID\s+\d+\s*:)",
+        output,
+        flags=re.IGNORECASE | re.MULTILINE
+    )
 
     networks = []
-    current_group = None
-    current_ap = None
 
-    try:
+    for section in sections:
 
-        # Scan nearby Wi-Fi networks
-        output = run_command([
-            "netsh",
-            "wlan",
-            "show",
-            "networks",
-            "mode=bssid"
-        ])
+        ssid = get_value(
+            r"^\s*SSID\s+\d+\s*:\s*(.*)$",
+            section
+        )
 
-        for line in output.splitlines():
+        if ssid is None:
+            continue
 
-            ssid_match = re.match(
-                r"^\s*SSID\s+\d+\s*:\s*(.*)$",
-                line,
-                re.IGNORECASE
-            )
+        authentication = get_value(
+            r"^\s*Authentication\s*:\s*(.*)$",
+            section,
+            "Unknown"
+        )
 
-            if ssid_match:
+        encryption = get_value(
+            r"^\s*Encryption\s*:\s*(.*)$",
+            section,
+            "Unknown"
+        )
 
-                if current_group is not None:
-                    networks.append(current_group)
+        network_type = get_value(
+            r"^\s*Network type\s*:\s*(.*)$",
+            section
+        )
 
-                current_group = {
-                    "ssid": ssid_match.group(1).strip() or "<Hidden SSID>",
-                    "authentication": "Unknown",
-                    "encryption": "Unknown",
-                    "access_points": []
-                }
+        bssid_matches = list(re.finditer(
+            r"^\s*BSSID\s+\d+\s*:\s*(.*)$",
+            section,
+            re.IGNORECASE | re.MULTILINE
+        ))
 
-                current_ap = None
-                continue
+        access_points = []
 
-            if current_group is None:
-                continue
-
-            auth_match = re.match(
-                r"^\s*Authentication\s*:\s*(.*)$",
-                line,
-                re.IGNORECASE
-            )
-
-            if auth_match:
-                current_group["authentication"] = auth_match.group(1).strip()
-                continue
-
-            encryption_match = re.match(
-                r"^\s*Encryption\s*:\s*(.*)$",
-                line,
-                re.IGNORECASE
-            )
-
-            if encryption_match:
-                current_group["encryption"] = encryption_match.group(1).strip()
-                continue
-
-            bssid_match = re.match(
-                r"^\s*BSSID\s+\d+\s*:\s*(.*)$",
-                line,
-                re.IGNORECASE
-            )
-
-            if bssid_match:
-
-                current_ap = {
-                    "bssid": bssid_match.group(1).strip(),
-                    "signal": None,
-                    "radio_type": "Unknown",
-                    "channel": None
-                }
-
-                current_group["access_points"].append(current_ap)
-                continue
-
-            if current_ap is None:
-                continue
-
-            signal_match = re.match(
-                r"^\s*Signal\s*:\s*(\d+)\s*%",
-                line,
-                re.IGNORECASE
-            )
-
-            if signal_match:
-                current_ap["signal"] = int(signal_match.group(1))
-                continue
-
-            radio_match = re.match(
-                r"^\s*Radio type\s*:\s*(.*)$",
-                line,
-                re.IGNORECASE
-            )
-
-            if radio_match:
-                current_ap["radio_type"] = radio_match.group(1).strip()
-                continue
-
-            channel_match = re.match(
-                r"^\s*Channel\s*:\s*(\d+)",
-                line,
-                re.IGNORECASE
-            )
-
-            if channel_match:
-                current_ap["channel"] = int(channel_match.group(1))
-
-        if current_group is not None:
-            networks.append(current_group)
-
-        # Convert detected networks into scanner results
-        results = []
-
-        for group in networks:
-
-            access_points = group["access_points"]
-
-            if not access_points:
-                access_points = [{
-                    "bssid": None,
-                    "signal": None,
-                    "radio_type": "Unknown",
-                    "channel": None
-                }]
-
-            for ap in access_points:
-
-                results.append({
-                    "ssid": group["ssid"],
-                    "bssid": ap["bssid"],
-                    "signal": ap["signal"],
-                    "radio_type": ap["radio_type"],
-                    "channel": ap["channel"],
-                    "authentication": group["authentication"],
-                    "encryption": group["encryption"]
-                })
-
-        # Get details of the currently connected Wi-Fi
-        interface_output = run_command([
-            "netsh",
-            "wlan",
-            "show",
-            "interfaces"
-        ])
-
-        connected = {}
-
-        fields = {
-            "ssid": "SSID",
-            "bssid": "AP BSSID",
-            "signal": "Signal",
-            "radio_type": "Radio type",
-            "channel": "Channel"
-        }
-
-        for line in interface_output.splitlines():
-
-            for key, label in fields.items():
-
-                match = re.match(
-                    r"^\s*" + re.escape(label) + r"\s*:\s*(.*)$",
-                    line,
-                    re.IGNORECASE
+        if not bssid_matches:
+            access_points.append({
+                "bssid": None,
+                "signal": None,
+                "radio_type": None,
+                "channel": None
+            })
+        else:
+            for index, match in enumerate(bssid_matches):
+                start = match.end()
+                end = (
+                    bssid_matches[index + 1].start()
+                    if index + 1 < len(bssid_matches)
+                    else len(section)
                 )
 
-                if match:
-                    connected[key] = match.group(1).strip()
+                details = section[start:end]
 
-        # Enrich the connected network with interface information
-        for network in results:
+                signal = get_value(
+                    r"^\s*Signal\s*:\s*(\d+)\s*%",
+                    details
+                )
 
-            if network["ssid"] == connected.get("ssid"):
+                channel = get_value(
+                    r"^\s*Channel\s*:\s*(\d+)",
+                    details
+                )
 
-                if connected.get("bssid"):
-                    network["bssid"] = connected["bssid"]
+                access_points.append({
+                    "bssid": match.group(1).strip(),
+                    "signal": int(signal) if signal else None,
+                    "radio_type": get_value(
+                        r"^\s*Radio type\s*:\s*(.*)$",
+                        details
+                    ),
+                    "channel": int(channel) if channel else None
+                })
 
-                if connected.get("signal"):
-                    signal = re.search(r"\d+", connected["signal"])
-                    if signal:
-                        network["signal"] = int(signal.group())
+        for access_point in access_points:
 
-                if connected.get("radio_type"):
-                    network["radio_type"] = connected["radio_type"]
+            is_connected = (
+                interface.get("state", "").lower() == "connected"
+                and interface.get("ssid") == ssid
+                and (
+                    access_point["bssid"] is None
+                    or access_point["bssid"].lower()
+                    == (interface.get("bssid") or "").lower()
+                )
+            )
 
-                if connected.get("channel"):
-                    channel = re.search(r"\d+", connected["channel"])
-                    if channel:
-                        network["channel"] = int(channel.group())
+            network = {
+                "ssid": ssid or "<Hidden SSID>",
+                "bssid": access_point["bssid"],
+                "network_type": network_type,
+                "authentication": authentication,
+                "encryption": encryption,
+                "signal": access_point["signal"],
+                "radio_type": access_point["radio_type"],
+                "channel": access_point["channel"],
+                "band": None,
+                "rssi_dbm": None,
+                "receive_rate_mbps": None,
+                "transmit_rate_mbps": None,
+                "is_connected": is_connected
+            }
 
-        return results
+            # Enrich only the matching connected access point.
+            if is_connected:
+                network.update({
+                    "bssid": interface.get("bssid") or network["bssid"],
+                    "signal": (
+                        interface.get("signal")
+                        if interface.get("signal") is not None
+                        else network["signal"]
+                    ),
+                    "radio_type": (
+                        interface.get("radio_type")
+                        or network["radio_type"]
+                    ),
+                    "channel": (
+                        interface.get("channel")
+                        if interface.get("channel") is not None
+                        else network["channel"]
+                    ),
+                    "band": interface.get("band"),
+                    "rssi_dbm": interface.get("rssi_dbm"),
+                    "receive_rate_mbps": interface.get(
+                        "receive_rate_mbps"
+                    ),
+                    "transmit_rate_mbps": interface.get(
+                        "transmit_rate_mbps"
+                    )
+                })
 
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("Wi-Fi scanning timed out")
+            network["signal_quality"] = (
+                "Excellent" if network["signal"] is not None
+                and network["signal"] >= 80
+                else "Good" if network["signal"] is not None
+                and network["signal"] >= 60
+                else "Fair" if network["signal"] is not None
+                and network["signal"] >= 40
+                else "Weak" if network["signal"] is not None
+                else "Unknown"
+            )
 
-    except FileNotFoundError:
-        raise RuntimeError("Windows netsh command not found")
+            networks.append(network)
 
-    except Exception as e:
-        raise RuntimeError(f"Wi-Fi scanning error: {e}")
+    return networks

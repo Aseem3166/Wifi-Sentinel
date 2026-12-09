@@ -64,19 +64,16 @@ def database_check(db: Session = Depends(get_db)):
         }
 
     except Exception as error:
-        return {
-            "database": "SQLite",
-            "status": "error",
-            "message": str(error)
-        }
+        raise HTTPException(
+            status_code=500,
+            detail=f"Database connection failed: {error}"
+        )
 
 
 # Wi-Fi Scanning API
 @app.get("/api/scan")
 def scan_networks():
-
     try:
-
         networks = scan_wifi_networks()
 
         return {
@@ -86,8 +83,35 @@ def scan_networks():
         }
 
     except RuntimeError as error:
-
         raise HTTPException(
-            status_code=500,
+            status_code=503,
+            detail=str(error)
+        )
+
+
+# Detailed Wi-Fi Network API
+@app.get("/api/wifi/networks")
+def get_wifi_networks():
+    try:
+        networks = scan_wifi_networks()
+
+        connected_network = next(
+            (
+                network for network in networks
+                if network.get("is_connected") is True
+            ),
+            None
+        )
+
+        return {
+            "status": "success",
+            "total_networks": len(networks),
+            "connected_network": connected_network,
+            "networks": networks
+        }
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=503,
             detail=str(error)
         )
